@@ -5,7 +5,5 @@ dependencies:
   esp-idf-lib/mpu6050:
     version: "*"
     override_path: "../../../"
-  esp-idf-lib/esp_idf_lib_helpers:
-    version: "*"
   esp-idf-lib/i2cdev:
     version: "*"

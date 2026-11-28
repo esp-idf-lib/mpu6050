@@ -51,8 +51,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-// Max 1MHz for esp-idf, but device supports up to 1.7Mhz
-#define I2C_FREQ_HZ (1000000)
+#define I2C_FREQ_HZ (400000) // the datasheet limit of the chip
 
 #define CHECK(x) do { esp_err_t __; if ((__ = x) != ESP_OK) return __; } while (0)
 #define CHECK_ARG(VAL) do { if (!(VAL)) return ESP_ERR_INVALID_ARG; } while (0)
@@ -171,7 +170,7 @@ static esp_err_t write_reg_word(mpu6050_dev_t *dev, uint8_t reg_addr, int16_t va
     uint16_t buf = ushuffle(value);
 
     I2C_DEV_TAKE_MUTEX(&dev->i2c_dev);
-    I2C_DEV_CHECK(&dev->i2c_dev, i2c_dev_read_reg(&dev->i2c_dev, reg_addr, &buf, 2));
+    I2C_DEV_CHECK(&dev->i2c_dev, i2c_dev_write_reg(&dev->i2c_dev, reg_addr, &buf, 2));
     I2C_DEV_GIVE_MUTEX(&dev->i2c_dev);
 
     return ESP_OK;
@@ -209,9 +208,7 @@ esp_err_t mpu6050_init_desc(mpu6050_dev_t *dev, uint8_t addr, i2c_port_t port, g
     dev->i2c_dev.addr = addr;
     dev->i2c_dev.cfg.sda_io_num = sda_gpio;
     dev->i2c_dev.cfg.scl_io_num = scl_gpio;
-#if HELPER_TARGET_IS_ESP32
     dev->i2c_dev.cfg.master.clk_speed = I2C_FREQ_HZ;
-#endif
 
     return i2c_dev_create_mutex(&dev->i2c_dev);
 }
@@ -237,7 +234,12 @@ esp_err_t mpu6050_init(mpu6050_dev_t *dev)
 
 esp_err_t mpu6050_get_aux_vddio_level(mpu6050_dev_t *dev, mpu6050_vddio_level_t *level)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_YG_OFFS_TC, MPU6050_TC_PWR_MODE_BIT, BIT(MPU6050_TC_PWR_MODE_BIT), (uint8_t *)level);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_YG_OFFS_TC, MPU6050_TC_PWR_MODE_BIT, BIT(MPU6050_TC_PWR_MODE_BIT), &v);
+    if (res == ESP_OK)
+        *level = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_aux_vddio_level(mpu6050_dev_t *dev, mpu6050_vddio_level_t level)
@@ -257,7 +259,12 @@ esp_err_t mpu6050_set_rate(mpu6050_dev_t *dev, uint8_t rate)
 
 esp_err_t mpu6050_get_external_frame_sync(mpu6050_dev_t *dev, mpu6050_ext_sync_t *sync)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_CONFIG, MPU6050_CFG_EXT_SYNC_SET_BIT, MPU6050_CFG_EXT_SYNC_SET_MASK, (uint8_t *)sync);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_CONFIG, MPU6050_CFG_EXT_SYNC_SET_BIT, MPU6050_CFG_EXT_SYNC_SET_MASK, &v);
+    if (res == ESP_OK)
+        *sync = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_external_frame_sync(mpu6050_dev_t *dev, mpu6050_ext_sync_t sync)
@@ -267,7 +274,12 @@ esp_err_t mpu6050_set_external_frame_sync(mpu6050_dev_t *dev, mpu6050_ext_sync_t
 
 esp_err_t mpu6050_get_dlpf_mode(mpu6050_dev_t *dev, mpu6050_dlpf_mode_t *mode)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_CONFIG, MPU6050_CFG_DLPF_CFG_BIT, MPU6050_CFG_DLPF_CFG_MASK, (uint8_t *)mode);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_CONFIG, MPU6050_CFG_DLPF_CFG_BIT, MPU6050_CFG_DLPF_CFG_MASK, &v);
+    if (res == ESP_OK)
+        *mode = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_dlpf_mode(mpu6050_dev_t *dev, mpu6050_dlpf_mode_t mode)
@@ -277,9 +289,13 @@ esp_err_t mpu6050_set_dlpf_mode(mpu6050_dev_t *dev, mpu6050_dlpf_mode_t mode)
 
 esp_err_t mpu6050_get_full_scale_gyro_range(mpu6050_dev_t *dev, mpu6050_gyro_range_t *range)
 {
-    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_GYRO_CONFIG, MPU6050_GCONFIG_FS_SEL_BIT, MPU6050_GCONFIG_FS_SEL_MASK, (uint8_t *)range);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_GYRO_CONFIG, MPU6050_GCONFIG_FS_SEL_BIT, MPU6050_GCONFIG_FS_SEL_MASK, &v);
     if (res == ESP_OK)
-        dev->ranges.gyro = *range;
+    {
+        *range = v;
+        dev->ranges.gyro = v;
+    }
 
     return res;
 }
@@ -360,9 +376,13 @@ esp_err_t mpu6050_set_accel_self_test(mpu6050_dev_t *dev, mpu6050_axis_t axis, b
 
 esp_err_t mpu6050_get_full_scale_accel_range(mpu6050_dev_t *dev, mpu6050_accel_range_t *range)
 {
-    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_ACCEL_CONFIG, MPU6050_ACONFIG_AFS_SEL_BIT, MPU6050_ACONFIG_AFS_SEL_MASK, (uint8_t *)range);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_ACCEL_CONFIG, MPU6050_ACONFIG_AFS_SEL_BIT, MPU6050_ACONFIG_AFS_SEL_MASK, &v);
     if (res == ESP_OK)
-        dev->ranges.accel = *range;
+    {
+        *range = v;
+        dev->ranges.accel = v;
+    }
 
     return res;
 }
@@ -380,7 +400,12 @@ esp_err_t mpu6050_set_full_scale_accel_range(mpu6050_dev_t *dev, mpu6050_accel_r
 
 esp_err_t mpu6050_get_dhpf_mode(mpu6050_dev_t *dev, mpu6050_dhpf_mode_t *mode)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_ACCEL_CONFIG, MPU6050_ACONFIG_ACCEL_HPF_BIT, MPU6050_ACONFIG_ACCEL_HPF_MASK, (uint8_t *)mode);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_ACCEL_CONFIG, MPU6050_ACONFIG_ACCEL_HPF_BIT, MPU6050_ACONFIG_ACCEL_HPF_MASK, &v);
+    if (res == ESP_OK)
+        *mode = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_dhpf_mode(mpu6050_dev_t *dev, mpu6050_dhpf_mode_t mode)
@@ -546,7 +571,12 @@ esp_err_t mpu6050_set_slave_read_write_transition_enabled(mpu6050_dev_t *dev, bo
 
 esp_err_t mpu6050_get_master_clock_speed(mpu6050_dev_t *dev, mpu6050_i2c_master_clock_t *clk_spd)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_I2C_MST_CTRL, MPU6050_I2C_MST_CLK_BIT, MPU6050_I2C_MST_CLK_MASK, (uint8_t *)clk_spd);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_I2C_MST_CTRL, MPU6050_I2C_MST_CLK_BIT, MPU6050_I2C_MST_CLK_MASK, &v);
+    if (res == ESP_OK)
+        *clk_spd = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_master_clock_speed(mpu6050_dev_t *dev, mpu6050_i2c_master_clock_t clk_spd)
@@ -714,7 +744,12 @@ esp_err_t mpu6050_get_slave_nack(mpu6050_dev_t *dev, mpu6050_slave_t num, bool *
 
 esp_err_t mpu6050_get_interrupt_mode(mpu6050_dev_t *dev, mpu6050_int_level_t *mode)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_INT_LEVEL_BIT, BIT(MPU6050_INTCFG_INT_LEVEL_BIT), (uint8_t *)mode);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_INT_LEVEL_BIT, BIT(MPU6050_INTCFG_INT_LEVEL_BIT), &v);
+    if (res == ESP_OK)
+        *mode = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_interrupt_mode(mpu6050_dev_t *dev, mpu6050_int_level_t mode)
@@ -726,7 +761,12 @@ esp_err_t mpu6050_set_interrupt_mode(mpu6050_dev_t *dev, mpu6050_int_level_t mod
 
 esp_err_t mpu6050_get_interrupt_drive(mpu6050_dev_t *dev, mpu6050_int_drive_t *drive)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_INT_OPEN_BIT, BIT(MPU6050_INTCFG_INT_OPEN_BIT), (uint8_t *)drive);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_INT_OPEN_BIT, BIT(MPU6050_INTCFG_INT_OPEN_BIT), &v);
+    if (res == ESP_OK)
+        *drive = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_interrupt_drive(mpu6050_dev_t *dev, mpu6050_int_drive_t drive)
@@ -738,7 +778,12 @@ esp_err_t mpu6050_set_interrupt_drive(mpu6050_dev_t *dev, mpu6050_int_drive_t dr
 
 esp_err_t mpu6050_get_interrupt_latch(mpu6050_dev_t *dev, mpu6050_int_latch_t *latch)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_LATCH_INT_EN_BIT, BIT(MPU6050_INTCFG_LATCH_INT_EN_BIT), (uint8_t *)latch);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_LATCH_INT_EN_BIT, BIT(MPU6050_INTCFG_LATCH_INT_EN_BIT), &v);
+    if (res == ESP_OK)
+        *latch = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_interrupt_latch(mpu6050_dev_t *dev, mpu6050_int_latch_t latch)
@@ -760,7 +805,12 @@ esp_err_t mpu6050_set_interrupt_latch_clear(mpu6050_dev_t *dev, bool clear)
 
 esp_err_t mpu6050_get_fsync_interrupt_level(mpu6050_dev_t *dev, mpu6050_int_level_t *level)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_FSYNC_INT_LEVEL_BIT, BIT(MPU6050_INTCFG_FSYNC_INT_LEVEL_BIT), (uint8_t *)level);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_INT_PIN_CFG, MPU6050_INTCFG_FSYNC_INT_LEVEL_BIT, BIT(MPU6050_INTCFG_FSYNC_INT_LEVEL_BIT), &v);
+    if (res == ESP_OK)
+        *level = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_fsync_interrupt_level(mpu6050_dev_t *dev, mpu6050_int_level_t level)
@@ -1142,7 +1192,12 @@ esp_err_t mpu6050_set_temp_sensor_enabled(mpu6050_dev_t *dev, bool enabled)
 
 esp_err_t mpu6050_get_clock_source(mpu6050_dev_t *dev, mpu6050_clock_source_t *source)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_PWR_MGMT_1, MPU6050_PWR1_CLKSEL_BIT, MPU6050_PWR1_CLKSEL_MASK, (uint8_t *)source);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_PWR_MGMT_1, MPU6050_PWR1_CLKSEL_BIT, MPU6050_PWR1_CLKSEL_MASK, &v);
+    if (res == ESP_OK)
+        *source = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_clock_source(mpu6050_dev_t *dev, mpu6050_clock_source_t source)
@@ -1152,7 +1207,12 @@ esp_err_t mpu6050_set_clock_source(mpu6050_dev_t *dev, mpu6050_clock_source_t so
 
 esp_err_t mpu6050_get_wake_frequency(mpu6050_dev_t *dev, mpu6050_wake_freq_t *frequency)
 {
-    return read_reg_bits(dev, MPU6050_REGISTER_PWR_MGMT_2, MPU6050_PWR2_LP_WAKE_CTRL_BIT, MPU6050_PWR2_LP_WAKE_CTRL_MASK, (uint8_t *)frequency);
+    uint8_t v;
+    esp_err_t res = read_reg_bits(dev, MPU6050_REGISTER_PWR_MGMT_2, MPU6050_PWR2_LP_WAKE_CTRL_BIT, MPU6050_PWR2_LP_WAKE_CTRL_MASK, &v);
+    if (res == ESP_OK)
+        *frequency = v;
+
+    return res;
 }
 
 esp_err_t mpu6050_set_wake_frequency(mpu6050_dev_t *dev, mpu6050_wake_freq_t frequency)
@@ -1247,8 +1307,8 @@ esp_err_t mpu6050_calibrate(mpu6050_dev_t *dev, float *accel_bias_res, float *gy
     int32_t accel_bias[3] = { 0, 0, 0 };
     int32_t gyro_bias[3] = { 0, 0, 0 };
     int16_t accel_bias_reg[3] = { 0, 0, 0 };
-    uint16_t accel_temp[3] = { 0, 0, 0 };
-    uint16_t gyro_temp[3] = { 0, 0, 0 };
+    int16_t accel_temp[3] = { 0, 0, 0 };
+    int16_t gyro_temp[3] = { 0, 0, 0 };
     uint8_t mask_bit[3] = { 0, 0, 0 };
     uint32_t mask = 1uL;
     uint16_t gyro_sensitivity = 131;
@@ -1433,34 +1493,163 @@ esp_err_t mpu6050_calibrate(mpu6050_dev_t *dev, float *accel_bias_res, float *gy
 
 esp_err_t mpu6050_self_test(mpu6050_dev_t *dev, float *destination)
 {
-    uint8_t self_test[6];
-    float factory_trim[6];
+    CHECK_ARG(dev && destination);
 
-    // Configure the accelerometer for self-test:
-    CHECK(mpu6050_set_accel_self_test(dev, MPU6050_X_AXIS, true));
-    CHECK(mpu6050_set_accel_self_test(dev, MPU6050_Y_AXIS, true));
-    CHECK(mpu6050_set_accel_self_test(dev, MPU6050_Z_AXIS, true));
-    CHECK(mpu6050_set_full_scale_accel_range(dev, MPU6050_ACCEL_RANGE_8));
-    CHECK(mpu6050_set_full_scale_gyro_range(dev, MPU6050_GYRO_RANGE_250));
+    // Datasheet procedure: +-8 g, +-250 dps, 1 kHz, DLPF 0. The response of the
+    // sensor is measured twice, with the self-test bits off and on, and the
+    // difference is what gets compared with the factory trim.
+    enum { SAMPLES = 100 };
 
-    CHECK(mpu6050_get_accel_self_test_factory_trim(dev, MPU6050_X_AXIS, &self_test[0]));
-    CHECK(mpu6050_get_accel_self_test_factory_trim(dev, MPU6050_Y_AXIS, &self_test[1]));
-    CHECK(mpu6050_get_accel_self_test_factory_trim(dev, MPU6050_Z_AXIS, &self_test[2]));
-    CHECK(mpu6050_get_gyro_self_test_factory_trim(dev, MPU6050_X_AXIS, &self_test[3]));
-    CHECK(mpu6050_get_gyro_self_test_factory_trim(dev, MPU6050_Y_AXIS, &self_test[4]));
-    CHECK(mpu6050_get_gyro_self_test_factory_trim(dev, MPU6050_Z_AXIS, &self_test[5]));
+    static const uint8_t gyro_st_bits[] =
+    {
+        [MPU6050_X_AXIS] = 7,
+        [MPU6050_Y_AXIS] = 6,
+        [MPU6050_Z_AXIS] = 5,
+    };
 
-    // Process results to allow final comparison with factory set values:
-    factory_trim[0] = (4096.0f * 0.34f) * (powf((0.92f / 0.34f), (((float)self_test[0] - 1.0f) / 30.0f)));
-    factory_trim[1] = (4096.0f * 0.34f) * (powf((0.92f / 0.34f), (((float)self_test[1] - 1.0f) / 30.0f)));
-    factory_trim[2] = (4096.0f * 0.34f) * (powf((0.92f / 0.34f), (((float)self_test[2] - 1.0f) / 30.0f)));
-    factory_trim[3] = (25.0f * 131.0f) * (powf(1.046f, ((float)self_test[3] - 1.0f)));
-    factory_trim[4] = (-25.0f * 131.0f) * (powf(1.046f, ((float)self_test[4] - 1.0f)));
-    factory_trim[5] = (25.0f * 131.0f) * (powf(1.046f, ((float)self_test[5] - 1.0f)));
+    // The settings and the self-test bits below are changed by the procedure,
+    // so the original ones are saved and restored at the end, whether the test
+    // succeeds or not.
+    uint8_t old_rate;
+    mpu6050_dlpf_mode_t old_dlpf;
+    mpu6050_accel_range_t old_accel_range;
+    mpu6050_gyro_range_t old_gyro_range;
+    bool old_accel_st[3], old_gyro_st[3];
 
-    // Report results as a ratio of "(STR - FT) / FT" (The change from Factory Trim of the Self-Test Response).
-    // To get to percent, must multiply by 100 and subtract result from 100.
+    CHECK(mpu6050_get_rate(dev, &old_rate));
+    CHECK(mpu6050_get_dlpf_mode(dev, &old_dlpf));
+    CHECK(mpu6050_get_full_scale_accel_range(dev, &old_accel_range));
+    CHECK(mpu6050_get_full_scale_gyro_range(dev, &old_gyro_range));
+
+    for (mpu6050_axis_t axis = MPU6050_X_AXIS; axis <= MPU6050_Z_AXIS; axis++)
+    {
+        CHECK(read_reg_bool(dev, MPU6050_REGISTER_ACCEL_CONFIG, accel_sta_bits[axis], &old_accel_st[axis]));
+        CHECK(read_reg_bool(dev, MPU6050_REGISTER_GYRO_CONFIG, gyro_st_bits[axis], &old_gyro_st[axis]));
+    }
+
+    int32_t accel_before[3] = { 0, 0, 0 };
+    int32_t accel_after[3] = { 0, 0, 0 };
+    int32_t gyro_before[3] = { 0, 0, 0 };
+    int32_t gyro_after[3] = { 0, 0, 0 };
+    mpu6050_raw_acceleration_t raw_accel;
+    mpu6050_raw_rotation_t raw_gyro;
+    esp_err_t err;
+
+    // 1 kHz: the gyroscope runs at 8 kHz with DLPF 0, so the divider is 7
+    if ((err = mpu6050_set_rate(dev, 7))) goto restore;
+    if ((err = mpu6050_set_dlpf_mode(dev, MPU6050_DLPF_0))) goto restore;
+    if ((err = mpu6050_set_full_scale_accel_range(dev, MPU6050_ACCEL_RANGE_8))) goto restore;
+    if ((err = mpu6050_set_full_scale_gyro_range(dev, MPU6050_GYRO_RANGE_250))) goto restore;
+
+    // Baseline with all self-test bits off, whatever their state was before
+    for (mpu6050_axis_t axis = MPU6050_X_AXIS; axis <= MPU6050_Z_AXIS; axis++)
+    {
+        if ((err = mpu6050_set_accel_self_test(dev, axis, false))) goto restore;
+        if ((err = write_reg_bool(dev, MPU6050_REGISTER_GYRO_CONFIG, gyro_st_bits[axis], false)))
+            goto restore;
+    }
+
+    for (int i = 0; i < SAMPLES; i++)
+    {
+        if ((err = mpu6050_get_raw_acceleration(dev, &raw_accel))) goto restore;
+        if ((err = mpu6050_get_raw_rotation(dev, &raw_gyro))) goto restore;
+        accel_before[0] += raw_accel.x;
+        accel_before[1] += raw_accel.y;
+        accel_before[2] += raw_accel.z;
+        gyro_before[0] += raw_gyro.x;
+        gyro_before[1] += raw_gyro.y;
+        gyro_before[2] += raw_gyro.z;
+        vTaskDelay(pdMS_TO_TICKS(2) + 1);
+    }
+
+    for (mpu6050_axis_t axis = MPU6050_X_AXIS; axis <= MPU6050_Z_AXIS; axis++)
+    {
+        if ((err = mpu6050_set_accel_self_test(dev, axis, true))) goto restore;
+        if ((err = write_reg_bool(dev, MPU6050_REGISTER_GYRO_CONFIG, gyro_st_bits[axis], true)))
+            goto restore;
+    }
+    vTaskDelay(pdMS_TO_TICKS(50) + 1);
+
+    for (int i = 0; i < SAMPLES; i++)
+    {
+        if ((err = mpu6050_get_raw_acceleration(dev, &raw_accel))) goto restore;
+        if ((err = mpu6050_get_raw_rotation(dev, &raw_gyro))) goto restore;
+        accel_after[0] += raw_accel.x;
+        accel_after[1] += raw_accel.y;
+        accel_after[2] += raw_accel.z;
+        gyro_after[0] += raw_gyro.x;
+        gyro_after[1] += raw_gyro.y;
+        gyro_after[2] += raw_gyro.z;
+        vTaskDelay(pdMS_TO_TICKS(2) + 1);
+    }
+
+    err = ESP_OK;
+
+restore:
+    // Put the self-test bits and the settings back, and do not lose an I2C
+    // error that the cleanup itself runs into when the test went fine.
+    for (mpu6050_axis_t axis = MPU6050_X_AXIS; axis <= MPU6050_Z_AXIS; axis++)
+    {
+        esp_err_t e = mpu6050_set_accel_self_test(dev, axis, old_accel_st[axis]);
+        if (e && !err)
+            err = e;
+        e = write_reg_bool(dev, MPU6050_REGISTER_GYRO_CONFIG, gyro_st_bits[axis], old_gyro_st[axis]);
+        if (e && !err)
+            err = e;
+    }
+    esp_err_t e = mpu6050_set_full_scale_accel_range(dev, old_accel_range);
+    if (e && !err)
+        err = e;
+    e = mpu6050_set_full_scale_gyro_range(dev, old_gyro_range);
+    if (e && !err)
+        err = e;
+    e = mpu6050_set_dlpf_mode(dev, old_dlpf);
+    if (e && !err)
+        err = e;
+    e = mpu6050_set_rate(dev, old_rate);
+    if (e && !err)
+        err = e;
+
+    if (err != ESP_OK)
+        return err;
+
+    float response[6];
+    for (int i = 0; i < 3; i++)
+    {
+        response[i] = (float)(accel_after[i] - accel_before[i]) / SAMPLES;
+        response[i + 3] = (float)(gyro_after[i] - gyro_before[i]) / SAMPLES;
+    }
+
+    // Factory trim, as given by the datasheet
+    uint8_t trim[6];
+    CHECK(mpu6050_get_accel_self_test_factory_trim(dev, MPU6050_X_AXIS, &trim[0]));
+    CHECK(mpu6050_get_accel_self_test_factory_trim(dev, MPU6050_Y_AXIS, &trim[1]));
+    CHECK(mpu6050_get_accel_self_test_factory_trim(dev, MPU6050_Z_AXIS, &trim[2]));
+    CHECK(mpu6050_get_gyro_self_test_factory_trim(dev, MPU6050_X_AXIS, &trim[3]));
+    CHECK(mpu6050_get_gyro_self_test_factory_trim(dev, MPU6050_Y_AXIS, &trim[4]));
+    CHECK(mpu6050_get_gyro_self_test_factory_trim(dev, MPU6050_Z_AXIS, &trim[5]));
+
     for (int i = 0; i < 6; i++)
-        destination[i] = 100.0f + 100.0f * ((float)self_test[i] - factory_trim[i]) / factory_trim[i];
+    {
+        // A zero trim code is a chip without factory calibration data
+        if (!trim[i])
+        {
+            ESP_LOGE(TAG, "Factory trim is zero, the self test cannot be evaluated");
+            return ESP_ERR_INVALID_RESPONSE;
+        }
+    }
+
+    float factory_trim[6];
+    factory_trim[0] = (4096.0f * 0.34f) * (powf((0.92f / 0.34f), (((float)trim[0] - 1.0f) / 30.0f)));
+    factory_trim[1] = (4096.0f * 0.34f) * (powf((0.92f / 0.34f), (((float)trim[1] - 1.0f) / 30.0f)));
+    factory_trim[2] = (4096.0f * 0.34f) * (powf((0.92f / 0.34f), (((float)trim[2] - 1.0f) / 30.0f)));
+    factory_trim[3] = (25.0f * 131.0f) * (powf(1.046f, ((float)trim[3] - 1.0f)));
+    factory_trim[4] = (-25.0f * 131.0f) * (powf(1.046f, ((float)trim[4] - 1.0f)));
+    factory_trim[5] = (25.0f * 131.0f) * (powf(1.046f, ((float)trim[5] - 1.0f)));
+
+    // Report the ratio "(STR - FT) / FT" as a percentage around 100
+    for (int i = 0; i < 6; i++)
+        destination[i] = 100.0f + 100.0f * (response[i] - factory_trim[i]) / factory_trim[i];
+
     return ESP_OK;
 }
