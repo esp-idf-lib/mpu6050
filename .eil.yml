@@ -1,7 +1,7 @@
 ---
 name: mpu6050
 description: Driver for MPU6000/MPU6050 6-axis MotionTracking device
-version: 2.1.11
+version: 2.1.12
 groups:
   - imu
 code_owners:
@@ -9,7 +9,6 @@ code_owners:
   - UncleRus
 depends:
   - log
-  - esp_idf_lib_helpers
   - i2cdev
 thread_safe: yes
 license: MIT
